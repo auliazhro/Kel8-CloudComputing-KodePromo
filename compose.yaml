@@ -1,0 +1,63 @@
+
+services:
+  app:
+    build:
+      context: .
+      target: runtime
+    image: kodepromo-app:local
+    container_name: kodepromo-app
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+      - frontend
+    restart: unless-stopped
+
+  db:
+    image: mysql:8.0
+    container_name: kodepromo-db
+    env_file:
+      - .env
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - backend
+    restart: unless-stopped
+
+  test:
+    build:
+      context: .
+      target: test
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+    profiles:
+      - test
+
+volumes:
+  mysql_data:
+
+networks:
+  backend:
+    driver: bridge
+    internal: true
+
+  frontend:
+    driver: bridge
