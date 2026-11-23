@@ -1,5 +1,6 @@
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
@@ -62,13 +63,13 @@ class Voucher(Base):
     discount_type: Mapped[str] = mapped_column(
         String(20), nullable=False
     )
-    discount_value: Mapped[float] = mapped_column(
+    discount_value: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False
     )
-    minimum_purchase: Mapped[float] = mapped_column(
+    minimum_purchase: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=0, nullable=False
     )
-    maximum_discount: Mapped[float | None] = mapped_column(
+    maximum_discount: Mapped[Decimal | None] = mapped_column(
         Numeric(12, 2), nullable=True
     )
     quota: Mapped[int] = mapped_column(
@@ -107,10 +108,10 @@ class Redemption(Base):
     user_id: Mapped[str] = mapped_column(
         String(100), nullable=False
     )
-    order_amount: Mapped[float] = mapped_column(
+    order_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False
     )
-    discount_amount: Mapped[float] = mapped_column(
+    discount_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False
     )
     redeemed_at: Mapped[datetime] = mapped_column(
