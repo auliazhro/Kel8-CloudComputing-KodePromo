@@ -1,4 +1,4 @@
-pipeline {
+﻿pipeline {
     agent any
 
     options {
@@ -38,10 +38,14 @@ pipeline {
 
         stage('Test') {
             steps {
-                echo 'Menjalankan automated test menggunakan Docker'
+                echo 'Menjalankan 22 automated tests menggunakan Docker'
+
                 bat '''
                     @echo off
-                    "%COMPOSE_EXE%" --project-name kodepromo-ci -f compose.yaml --profile test run --rm test
+                    "%DOCKER_EXE%" build --target test -t kodepromo-test .
+                    if errorlevel 1 exit /b 1
+
+                    "%DOCKER_EXE%" run --rm kodepromo-test
                     if errorlevel 1 exit /b 1
                 '''
             }
