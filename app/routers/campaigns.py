@@ -1,12 +1,20 @@
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Campaign, Voucher
-from app.schemas import CampaignCreate, CampaignResponse, CampaignUpdate
+from app.models import Campaign, Redemption, Voucher
+from app.schemas import (
+    CampaignCreate,
+    CampaignResponse,
+    CampaignUpdate,
+    CampaignUsageReport,
+    VoucherUsageReport,
+)
 
 router = APIRouter(prefix="/campaigns", tags=["Campaigns"])
 
@@ -31,6 +39,33 @@ def get_campaign(campaign_id: int, db: Session = Depends(get_db)):
     if campaign is None:
         raise HTTPException(status_code=404, detail="Campaign tidak ditemukan")
     return campaign
+
+
+@router.get("/{campaign_id}/report", response_model=CampaignUsageReport)
+def get_campaign_report(campaign_id: int, db: Session = Depends(get_db)):
+    get_campaign(campaign_id, db)
+    rows = db.execute(
+        select(
+            Voucher.id.label("voucher_id"),
+            Voucher.code,
+            func.count(Redemption.id).label("redemption_count"),
+            func.coalesce(func.sum(Redemption.discount_amount), Decimal("0.00")).label(
+                "total_discount"
+            ),
+        )
+        .outerjoin(Redemption, Redemption.voucher_id == Voucher.id)
+        .where(Voucher.campaign_id == campaign_id)
+        .group_by(Voucher.id, Voucher.code)
+        .order_by(Voucher.id)
+    ).mappings()
+    vouchers = [VoucherUsageReport.model_validate(row) for row in rows]
+    return CampaignUsageReport(
+        campaign_id=campaign_id,
+        voucher_count=len(vouchers),
+        redemption_count=sum(voucher.redemption_count for voucher in vouchers),
+        total_discount=sum((voucher.total_discount for voucher in vouchers), Decimal("0.00")),
+        vouchers=vouchers,
+    )
 
 
 @router.patch("/{campaign_id}", response_model=CampaignResponse)

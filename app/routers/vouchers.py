@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -47,16 +47,33 @@ def redeem_voucher(payload: RedemptionRequest, db: Session = Depends(get_db)):
             payload.order_amount,
             lock_rows=True,
         )
+        conflict_query = select(Redemption.id).where(
+            or_(
+                (Redemption.voucher_id == voucher.id) & (Redemption.user_id == payload.user_id),
+                Redemption.order_id == payload.order_id,
+            )
+        ).limit(1)
+        if db.scalar(conflict_query) is not None:
+            raise HTTPException(status_code=409, detail="Voucher sudah dipakai pengguna atau pesanan")
+
         voucher.used_quota += 1
         redemption = Redemption(
             voucher_id=voucher.id,
             user_id=payload.user_id,
+            order_id=payload.order_id,
             order_amount=payload.order_amount,
             discount_amount=discount_amount,
         )
         db.add(redemption)
-        db.flush()
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            if db.scalar(conflict_query) is not None:
+                raise HTTPException(
+                    status_code=409, detail="Voucher sudah dipakai pengguna atau pesanan"
+                ) from exc
+            raise
         db.refresh(redemption)
         return redemption
     except HTTPException:

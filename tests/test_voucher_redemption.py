@@ -129,11 +129,12 @@ def test_redeem_voucher_persists_redemption_and_increments_used_quota(
     voucher = create_active_voucher(client, campaign_payload, voucher_payload)
     response = client.post(
         "/vouchers/redeem",
-        json={"code": voucher["code"], "user_id": "user-123", "order_amount": "100.00"},
+        json={"code": voucher["code"], "user_id": "user-123", "order_id": "order-1", "order_amount": "100.00"},
     )
 
     assert response.status_code == 201
     assert response.json()["discount_amount"] == "15.25"
+    assert response.json()["order_id"] == "order-1"
     with Session(test_engine) as db:
         stored_voucher = db.get(Voucher, voucher["id"])
         assert stored_voucher.used_quota == 1
@@ -149,7 +150,7 @@ def test_failed_redemption_does_not_change_quota_or_create_history(
     voucher = create_active_voucher(client, campaign_payload, voucher_payload)
     response = client.post(
         "/vouchers/redeem",
-        json={"code": voucher["code"], "user_id": "user-123", "order_amount": "1.00"},
+        json={"code": voucher["code"], "user_id": "user-123", "order_id": "order-1", "order_amount": "1.00"},
     )
 
     assert response.status_code == 422
@@ -162,3 +163,86 @@ def test_redemption_endpoints_are_in_openapi(client):
     schema = client.get("/openapi.json").json()
     assert "/vouchers/validate" in schema["paths"]
     assert "/vouchers/redeem" in schema["paths"]
+
+
+@pytest.mark.parametrize("bypass_precheck", [False, True])
+def test_redemption_conflicts_and_report(
+    client, test_engine, campaign_payload, voucher_payload, monkeypatch, bypass_precheck
+):
+    first = create_active_voucher(client, campaign_payload, voucher_payload)
+    second_response = client.post("/vouchers/", json={
+        **voucher_payload,
+        "code": "SECOND",
+        "campaign_id": first["campaign_id"],
+        "valid_from": first["valid_from"],
+        "valid_until": first["valid_until"],
+        "minimum_purchase": "100.00",
+    })
+    assert second_response.status_code == 201
+    second = second_response.json()
+    outside = create_active_voucher(client, campaign_payload, voucher_payload, code="OUTSIDE")
+
+    def redeem(voucher, user, order):
+        return client.post("/vouchers/redeem", json={
+            "code": voucher["code"], "user_id": user, "order_id": order, "order_amount": "100.00",
+        })
+
+    assert redeem(first, "user-1", "order-1").status_code == 201
+    original_scalar = Session.scalar
+
+    def expect_conflict(voucher, user, order):
+        with monkeypatch.context() as patch:
+            if bypass_precheck:
+                def miss_initial_conflict(session, statement, *args, **kwargs):
+                    if "redemptions.order_id" in str(statement):
+                        patch.setattr(Session, "scalar", original_scalar)
+                        return None
+                    return original_scalar(session, statement, *args, **kwargs)
+
+                patch.setattr(Session, "scalar", miss_initial_conflict)
+            response = redeem(voucher, user, order)
+        assert response.status_code == 409
+
+    expect_conflict(first, "user-1", "order-2")
+    expect_conflict(second, "user-2", "order-1")
+
+    with Session(test_engine) as db:
+        assert db.get(Voucher, first["id"]).used_quota == 1
+        assert db.get(Voucher, second["id"]).used_quota == 0
+        assert db.scalar(select(func.count(Redemption.id))) == 1
+
+    assert redeem(first, "user-2", "order-2").status_code == 201
+    assert redeem(outside, "user-1", "order-3").status_code == 201
+    response = client.get(f"/campaigns/{first['campaign_id']}/report")
+    assert response.status_code == 200
+    assert response.json() == {
+        "campaign_id": first["campaign_id"],
+        "voucher_count": 2,
+        "redemption_count": 2,
+        "total_discount": "30.50",
+        "vouchers": [
+            {"voucher_id": first["id"], "code": first["code"],
+             "redemption_count": 2, "total_discount": "30.50"},
+            {"voucher_id": second["id"], "code": second["code"],
+             "redemption_count": 0, "total_discount": "0.00"},
+        ],
+    }
+
+
+def test_empty_and_missing_campaign_reports(client, make_campaign):
+    campaign = make_campaign().json()
+    response = client.get(f"/campaigns/{campaign['id']}/report")
+    assert response.status_code == 200
+    assert response.json() == {
+        "campaign_id": campaign["id"], "voucher_count": 0,
+        "redemption_count": 0, "total_discount": "0.00", "vouchers": [],
+    }
+    assert client.get("/campaigns/999/report").status_code == 404
+
+
+@pytest.mark.parametrize("order_fields", [{}, {"order_id": "  "}])
+def test_redeem_requires_nonblank_order_id(client, order_fields):
+    response = client.post("/vouchers/redeem", json={
+        "code": "UJIHEMAT", "user_id": "user-1", "order_amount": "100.00", **order_fields,
+    })
+    assert response.status_code == 422
