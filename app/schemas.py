@@ -1,7 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
 class CampaignFields(BaseModel):
@@ -98,6 +100,7 @@ class VoucherValidationResponse(BaseModel):
 
 class RedemptionRequest(VoucherValidationRequest):
     user_id: str = Field(min_length=1, max_length=100)
+    order_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 class RedemptionResponse(BaseModel):
@@ -106,6 +109,22 @@ class RedemptionResponse(BaseModel):
     id: int
     voucher_id: int
     user_id: str
+    order_id: str | None
     order_amount: Decimal
     discount_amount: Decimal
     redeemed_at: datetime
+
+
+class VoucherUsageReport(BaseModel):
+    voucher_id: int
+    code: str
+    redemption_count: int
+    total_discount: Decimal
+
+
+class CampaignUsageReport(BaseModel):
+    campaign_id: int
+    voucher_count: int
+    redemption_count: int
+    total_discount: Decimal
+    vouchers: list[VoucherUsageReport]

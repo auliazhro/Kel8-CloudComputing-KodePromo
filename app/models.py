@@ -10,6 +10,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -98,6 +99,10 @@ class Voucher(Base):
 
 class Redemption(Base):
     __tablename__ = "redemptions"
+    __table_args__ = (
+        UniqueConstraint("voucher_id", "user_id", name="uq_redemptions_voucher_user"),
+        UniqueConstraint("order_id", name="uq_redemptions_order_id"),
+    )
 
     id: Mapped[int] = mapped_column(
         Integer, primary_key=True, index=True
@@ -108,6 +113,7 @@ class Redemption(Base):
     user_id: Mapped[str] = mapped_column(
         String(100), nullable=False
     )
+    order_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     order_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False
     )
