@@ -8,6 +8,7 @@ pipeline {
     }
 
     environment {
+        DOCKER_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
         DOCKERHUB_REPO = 'azrielreynard/kodepromo'
         APP_PORT = '8001'
         DEPLOY_APPROVERS = 'dosen_kodepromo,lead_kodepromo'
@@ -17,15 +18,16 @@ pipeline {
         stage('Checkout') {
             steps {
                 echo 'Memeriksa Docker dan Docker Compose pada Windows agent'
+
                 bat '''
                     @echo off
-                    docker --version
+                    "%DOCKER_EXE%" --version
                     if errorlevel 1 exit /b 1
 
-                    docker compose version
+                    "%DOCKER_EXE%" compose version
                     if errorlevel 1 exit /b 1
 
-                    docker info --format "{{.ServerVersion}}"
+                    "%DOCKER_EXE%" info --format "{{.ServerVersion}}"
                     if errorlevel 1 exit /b 1
                 '''
 
@@ -37,14 +39,17 @@ pipeline {
         stage('Persiapan Konfigurasi') {
             steps {
                 echo 'Menyiapkan konfigurasi environment'
+
                 script {
                     def composeFile = readFile('compose.yaml')
                     env.COMPOSE_DIR = pwd(tmp: true)
+
                     withCredentials([
                         file(credentialsId: 'kodepromo-env', variable: 'ENV_FILE')
                     ]) {
                         dir(env.COMPOSE_DIR) {
                             writeFile(file: 'compose.yaml', text: composeFile)
+
                             bat '''
                                 @echo off
                                 copy /Y "%ENV_FILE%" ".env" >NUL 2>&1
@@ -58,7 +63,7 @@ pipeline {
 
         stage('Test') {
             steps {
-                echo 'Menjalankan 30 automated tests menggunakan Docker'
+                echo 'Menjalankan automated tests menggunakan Docker'
 
                 bat '''
                     @echo off
@@ -106,8 +111,7 @@ pipeline {
                 ]) {
                     bat '''
                         @echo off
-
-                        powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $env:DOCKERHUB_TOKEN | & docker login --username $env:DOCKERHUB_USER --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+                        powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $env:DOCKERHUB_TOKEN | & $env:DOCKER_EXE login --username $env:DOCKERHUB_USER --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
                         if errorlevel 1 exit /b 1
                     '''
 
@@ -115,14 +119,17 @@ pipeline {
                         try {
                             bat '''
                                 @echo off
-                                docker push "%DOCKER_IMAGE%"
+                                "%DOCKER_EXE%" push "%DOCKER_IMAGE%"
                                 if errorlevel 1 exit /b 1
 
-                                docker push "%DOCKERHUB_REPO%:latest"
+                                "%DOCKER_EXE%" push "%DOCKERHUB_REPO%:latest"
                                 if errorlevel 1 exit /b 1
                             '''
                         } finally {
-                            bat '@docker logout'
+                            bat '''
+                                @echo off
+                                "%DOCKER_EXE%" logout
+                            '''
                         }
                     }
                 }
@@ -145,6 +152,7 @@ pipeline {
                             submitterParameter: 'APPROVED_BY'
                         )
                     }
+
                     if (!approvers.contains(approvedBy)) {
                         error 'Deployment dibatalkan karena persetujuan berasal dari akun di luar daftar approver.'
                     }
@@ -159,10 +167,10 @@ pipeline {
                 dir(env.COMPOSE_DIR) {
                     bat '''
                         @echo off
-                        docker compose --project-name kodepromo-prod -f compose.yaml pull app
+                        "%DOCKER_EXE%" compose --project-name kodepromo-prod -f compose.yaml pull app
                         if errorlevel 1 exit /b 1
 
-                        docker compose --project-name kodepromo-prod -f compose.yaml up -d --no-build app
+                        "%DOCKER_EXE%" compose --project-name kodepromo-prod -f compose.yaml up -d --no-build app
                         if errorlevel 1 exit /b 1
                     '''
                 }
@@ -193,7 +201,7 @@ pipeline {
                             if (fileExists('compose.yaml') && fileExists('.env')) {
                                 bat '''
                                     @echo off
-                                    docker compose --project-name kodepromo-ci -f compose.yaml down
+                                    "%DOCKER_EXE%" compose --project-name kodepromo-ci -f compose.yaml down
                                 '''
                             }
                         } finally {
@@ -207,9 +215,11 @@ pipeline {
                 }
             }
         }
+
         success {
             echo 'Pipeline berhasil. Aplikasi sudah di-deploy dan smoke test lulus.'
         }
+
         failure {
             echo 'Pipeline gagal. Periksa stage yang gagal dan Console Output Jenkins untuk penyebabnya.'
         }
