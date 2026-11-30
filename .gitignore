@@ -1,4 +1,4 @@
-git add app tests requirements.txt# Byte-compiled / optimized / DLL files
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
 *$py.class
@@ -153,7 +153,7 @@ activemq-data/
 .env
 .env.*
 !.env.example
-!frontend/.env
+frontend/.env
 frontend/node_modules/
 frontend/dist/
 .envrc
@@ -223,3 +223,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local database backup
+kodepromo_mysql_backup.tar.gz

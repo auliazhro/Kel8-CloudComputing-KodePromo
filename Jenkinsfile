@@ -3,19 +3,32 @@ pipeline {
 
     options {
         skipDefaultCheckout(true)
+        disableConcurrentBuilds()
         timeout(time: 60, unit: 'MINUTES')
     }
 
     environment {
-        DOCKER_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
-        COMPOSE_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker-compose.exe'
         DOCKERHUB_REPO = 'azrielreynard/kodepromo'
         APP_PORT = '8001'
+        DEPLOY_APPROVERS = 'dosen_kodepromo,lead_kodepromo'
     }
 
     stages {
         stage('Checkout') {
             steps {
+                echo 'Memeriksa Docker dan Docker Compose pada Windows agent'
+                bat '''
+                    @echo off
+                    docker --version
+                    if errorlevel 1 exit /b 1
+
+                    docker compose version
+                    if errorlevel 1 exit /b 1
+
+                    docker info --format "{{.ServerVersion}}"
+                    if errorlevel 1 exit /b 1
+                '''
+
                 echo 'Mengambil source code dari GitHub'
                 checkout scm
             }
@@ -24,28 +37,35 @@ pipeline {
         stage('Persiapan Konfigurasi') {
             steps {
                 echo 'Menyiapkan konfigurasi environment'
-                withCredentials([
-                    file(credentialsId: 'kodepromo-env', variable: 'ENV_FILE')
-                ]) {
-                    bat '''
-                        @echo off
-                        copy /Y "%ENV_FILE%" ".env" >NUL
-                        if errorlevel 1 exit /b 1
-                    '''
+                script {
+                    def composeFile = readFile('compose.yaml')
+                    env.COMPOSE_DIR = pwd(tmp: true)
+                    withCredentials([
+                        file(credentialsId: 'kodepromo-env', variable: 'ENV_FILE')
+                    ]) {
+                        dir(env.COMPOSE_DIR) {
+                            writeFile(file: 'compose.yaml', text: composeFile)
+                            bat '''
+                                @echo off
+                                copy /Y "%ENV_FILE%" ".env" >NUL 2>&1
+                                if errorlevel 1 exit /b 1
+                            '''
+                        }
+                    }
                 }
             }
         }
 
         stage('Test') {
             steps {
-                echo 'Menjalankan 22 automated tests menggunakan Docker'
+                echo 'Menjalankan 30 automated tests menggunakan Docker'
 
                 bat '''
                     @echo off
-                    "%DOCKER_EXE%" build --target test -t kodepromo-test .
+                    docker build --target test -t kodepromo-test .
                     if errorlevel 1 exit /b 1
 
-                    "%DOCKER_EXE%" run --rm kodepromo-test
+                    docker run --rm kodepromo-test
                     if errorlevel 1 exit /b 1
                 '''
             }
@@ -67,7 +87,7 @@ pipeline {
 
                 bat '''
                     @echo off
-                    "%DOCKER_EXE%" build --target runtime -t "%DOCKER_IMAGE%" -t "%DOCKERHUB_REPO%:latest" .
+                    docker build --target runtime -t "%DOCKER_IMAGE%" -t "%DOCKERHUB_REPO%:latest" .
                     if errorlevel 1 exit /b 1
                 '''
             }
@@ -87,28 +107,47 @@ pipeline {
                     bat '''
                         @echo off
 
-                        powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $env:DOCKERHUB_TOKEN | & $env:DOCKER_EXE login --username $env:DOCKERHUB_USER --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+                        powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $env:DOCKERHUB_TOKEN | & docker login --username $env:DOCKERHUB_USER --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
                         if errorlevel 1 exit /b 1
-
-                        "%DOCKER_EXE%" push "%DOCKER_IMAGE%"
-                        if errorlevel 1 exit /b 1
-
-                        "%DOCKER_EXE%" push "%DOCKERHUB_REPO%:latest"
-                        if errorlevel 1 exit /b 1
-
-                        "%DOCKER_EXE%" logout
                     '''
+
+                    script {
+                        try {
+                            bat '''
+                                @echo off
+                                docker push "%DOCKER_IMAGE%"
+                                if errorlevel 1 exit /b 1
+
+                                docker push "%DOCKERHUB_REPO%:latest"
+                                if errorlevel 1 exit /b 1
+                            '''
+                        } finally {
+                            bat '@docker logout'
+                        }
+                    }
                 }
             }
         }
 
         stage('Manual Approval') {
             steps {
-                timeout(time: 30, unit: 'MINUTES') {
-                    input(
-                        message: "Apakah deployment KodePromo dengan image ${env.DOCKER_IMAGE} boleh dilanjutkan?",
-                        ok: 'Setujui Deployment'
-                    )
+                script {
+                    def approvers = env.DEPLOY_APPROVERS.split(',', -1).collect { it.trim() }
+                    if (approvers.size() != 2 || approvers[0] == approvers[1] ||
+                        approvers.any { !it || it.startsWith('ISI_USERNAME_') }) {
+                        error 'Isi DEPLOY_APPROVERS dengan dua username Jenkins yang berbeda untuk dosen dan lead.'
+                    }
+                    def approvedBy = timeout(time: 30, unit: 'MINUTES') {
+                        input(
+                            message: 'Deploy ke production?',
+                            ok: 'Setujui Deployment',
+                            submitter: approvers.join(','),
+                            submitterParameter: 'APPROVED_BY'
+                        )
+                    }
+                    if (!approvers.contains(approvedBy)) {
+                        error 'Deployment dibatalkan karena persetujuan berasal dari akun di luar daftar approver.'
+                    }
                 }
             }
         }
@@ -117,16 +156,13 @@ pipeline {
             steps {
                 echo 'Melakukan deployment menggunakan Docker Compose'
 
-                withEnv([
-                    "DOCKER_IMAGE=${env.DOCKER_IMAGE}",
-                    "APP_PORT=${env.APP_PORT}"
-                ]) {
+                dir(env.COMPOSE_DIR) {
                     bat '''
                         @echo off
-                        "%COMPOSE_EXE%" --project-name kodepromo-prod -f compose.yaml pull app
+                        docker compose --project-name kodepromo-prod -f compose.yaml pull app
                         if errorlevel 1 exit /b 1
 
-                        "%COMPOSE_EXE%" --project-name kodepromo-prod -f compose.yaml up -d --no-build app
+                        docker compose --project-name kodepromo-prod -f compose.yaml up -d --no-build app
                         if errorlevel 1 exit /b 1
                     '''
                 }
@@ -139,7 +175,7 @@ pipeline {
 
                 bat '''
                     @echo off
-                    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ok=$false; for ($i=1; $i -le 12; $i++) { try { $r=Invoke-WebRequest -Uri 'http://localhost:8001/health' -UseBasicParsing -TimeoutSec 5; if ($r.StatusCode -eq 200) { Write-Output $r.Content; $ok=$true; break } } catch { Write-Output ('Percobaan ' + $i + ': ' + $_.Exception.Message) }; Start-Sleep -Seconds 5 }; if (-not $ok) { exit 1 }"
+                    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ok=$false; for ($i=1; $i -le 12; $i++) { try { $r=Invoke-WebRequest -Uri 'http://localhost:8001/health' -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 5; if ($r.StatusCode -eq 200) { Write-Output 'HTTP 200'; $ok=$true; break } } catch { Write-Output ('Percobaan ' + $i + ': endpoint belum siap') }; Start-Sleep -Seconds 5 }; if (-not $ok) { exit 1 }"
                     if errorlevel 1 exit /b 1
                 '''
             }
@@ -148,24 +184,34 @@ pipeline {
 
     post {
         always {
-            echo 'Membersihkan konfigurasi rahasia dan container pengujian'
+            echo 'Membersihkan container CI dan file environment sementara'
 
             script {
-                if (fileExists('compose.yaml')) {
-                    bat(
-                        returnStatus: true,
-                        script: '''
-                            @echo off
-                            "%COMPOSE_EXE%" --project-name kodepromo-ci -f compose.yaml down
-                        '''
-                    )
+                if (env.COMPOSE_DIR) {
+                    dir(env.COMPOSE_DIR) {
+                        try {
+                            if (fileExists('compose.yaml') && fileExists('.env')) {
+                                bat '''
+                                    @echo off
+                                    docker compose --project-name kodepromo-ci -f compose.yaml down
+                                '''
+                            }
+                        } finally {
+                            bat '''
+                                @echo off
+                                if exist ".env" del /f /q ".env"
+                                if exist ".env" exit /b 1
+                            '''
+                        }
+                    }
                 }
             }
-
-            bat(
-                returnStatus: true,
-                script: 'if exist .env del /f /q .env'
-            )
+        }
+        success {
+            echo 'Pipeline berhasil. Aplikasi sudah di-deploy dan smoke test lulus.'
+        }
+        failure {
+            echo 'Pipeline gagal. Periksa stage yang gagal dan Console Output Jenkins untuk penyebabnya.'
         }
     }
 }
