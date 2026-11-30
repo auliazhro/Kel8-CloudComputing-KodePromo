@@ -13,6 +13,7 @@ FROM base AS test
 
 COPY app/ ./app/
 COPY tests/ ./tests/
+COPY alembic/ ./alembic/
 
 CMD ["pytest", "-v"]
 

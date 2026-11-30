@@ -67,10 +67,10 @@ pipeline {
 
                 bat '''
                     @echo off
-                    "%DOCKER_EXE%" build --target test -t kodepromo-test .
+                    docker build --target test -t kodepromo-test .
                     if errorlevel 1 exit /b 1
 
-                    "%DOCKER_EXE%" run --rm kodepromo-test
+                    docker run --rm kodepromo-test
                     if errorlevel 1 exit /b 1
                 '''
             }
@@ -92,7 +92,7 @@ pipeline {
 
                 bat '''
                     @echo off
-                    "%DOCKER_EXE%" build --target runtime -t "%DOCKER_IMAGE%" -t "%DOCKERHUB_REPO%:latest" .
+                    docker build --target runtime -t "%DOCKER_IMAGE%" -t "%DOCKERHUB_REPO%:latest" .
                     if errorlevel 1 exit /b 1
                 '''
             }
@@ -139,14 +139,11 @@ pipeline {
         stage('Manual Approval') {
             steps {
                 script {
-                    def approvers = env.DEPLOY_APPROVERS.split(',').collect { it.trim() }
-
-                    if (approvers.size() != 2 ||
-                        approvers[0] == approvers[1] ||
+                    def approvers = env.DEPLOY_APPROVERS.split(',', -1).collect { it.trim() }
+                    if (approvers.size() != 2 || approvers[0] == approvers[1] ||
                         approvers.any { !it || it.startsWith('ISI_USERNAME_') }) {
                         error 'Isi DEPLOY_APPROVERS dengan dua username Jenkins yang berbeda untuk dosen dan lead.'
                     }
-
                     def approvedBy = timeout(time: 30, unit: 'MINUTES') {
                         input(
                             message: 'Deploy ke production?',
