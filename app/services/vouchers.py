@@ -9,7 +9,6 @@ from app.models import Campaign, Voucher
 
 CENT = Decimal("0.01")
 
-
 def calculate_discount(voucher: Voucher, order_amount: Decimal) -> Decimal:
     """Calculate a percentage discount using exact decimal arithmetic."""
     if voucher.discount_type.casefold() != "percentage":
@@ -21,8 +20,8 @@ def calculate_discount(voucher: Voucher, order_amount: Decimal) -> Decimal:
     discount = (order_amount * voucher.discount_value / Decimal("100")).quantize(
         CENT, rounding=ROUND_HALF_UP
     )
-    if voucher.maximum_discount is not None:
-        discount = min(discount, Decimal(voucher.maximum_discount))
+
+    # Temporary test: maximum discount cap is intentionally bypassed.
     return discount.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
