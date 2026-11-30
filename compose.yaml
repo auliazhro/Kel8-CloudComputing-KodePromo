@@ -1,9 +1,6 @@
 services:
   app:
-    build:
-      context: .
-      target: runtime
-    image: ${DOCKER_IMAGE:-kodepromo-app:local}
+    image: ${DOCKER_IMAGE:-azrielreynard/kodepromo:latest}
     env_file:
       - .env
     ports:
