@@ -9,6 +9,7 @@ pipeline {
 
     environment {
         DOCKER_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
+        COMPOSE_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker-compose.exe'
         DOCKERHUB_REPO = 'azrielreynard/kodepromo'
         APP_PORT = '8001'
         DEPLOY_APPROVERS = 'dosen_kodepromo,lead_kodepromo'
@@ -24,7 +25,7 @@ pipeline {
                     "%DOCKER_EXE%" --version
                     if errorlevel 1 exit /b 1
 
-                    "%DOCKER_EXE%" compose version
+                    "%COMPOSE_EXE%" version
                     if errorlevel 1 exit /b 1
 
                     "%DOCKER_EXE%" info --format "{{.ServerVersion}}"
@@ -67,10 +68,10 @@ pipeline {
 
                 bat '''
                     @echo off
-                    docker build --target test -t kodepromo-test .
+                    "%DOCKER_EXE%" build --target test -t kodepromo-test .
                     if errorlevel 1 exit /b 1
 
-                    docker run --rm kodepromo-test
+                    "%DOCKER_EXE%" run --rm kodepromo-test
                     if errorlevel 1 exit /b 1
                 '''
             }
@@ -92,7 +93,7 @@ pipeline {
 
                 bat '''
                     @echo off
-                    docker build --target runtime -t "%DOCKER_IMAGE%" -t "%DOCKERHUB_REPO%:latest" .
+                    "%DOCKER_EXE%" build --target runtime -t "%DOCKER_IMAGE%" -t "%DOCKERHUB_REPO%:latest" .
                     if errorlevel 1 exit /b 1
                 '''
             }
@@ -144,7 +145,7 @@ pipeline {
                         approvers.any { !it || it.startsWith('ISI_USERNAME_') }) {
                         error 'Isi DEPLOY_APPROVERS dengan dua username Jenkins yang berbeda untuk dosen dan lead.'
                     }
-                    def approvedBy = timeout(time: 30, unit: 'MINUTES') {
+                    def approvalResult = timeout(time: 30, unit: 'MINUTES') {
                         input(
                             message: 'Deploy ke production?',
                             ok: 'Setujui Deployment',
@@ -153,6 +154,7 @@ pipeline {
                         )
                     }
 
+                    def approvedBy = approvalResult instanceof Map ? approvalResult['APPROVED_BY'] : approvalResult
                     if (!approvers.contains(approvedBy)) {
                         error 'Deployment dibatalkan karena persetujuan berasal dari akun di luar daftar approver.'
                     }
@@ -167,10 +169,10 @@ pipeline {
                 dir(env.COMPOSE_DIR) {
                     bat '''
                         @echo off
-                        "%DOCKER_EXE%" compose --project-name kodepromo-prod -f compose.yaml pull app
+                        "%COMPOSE_EXE%" --project-name kodepromo-prod -f compose.yaml pull app
                         if errorlevel 1 exit /b 1
 
-                        "%DOCKER_EXE%" compose --project-name kodepromo-prod -f compose.yaml up -d --no-build app
+                        "%COMPOSE_EXE%" --project-name kodepromo-prod -f compose.yaml up -d --no-build app
                         if errorlevel 1 exit /b 1
                     '''
                 }
@@ -201,7 +203,7 @@ pipeline {
                             if (fileExists('compose.yaml') && fileExists('.env')) {
                                 bat '''
                                     @echo off
-                                    "%DOCKER_EXE%" compose --project-name kodepromo-ci -f compose.yaml down
+                                    "%COMPOSE_EXE%" --project-name kodepromo-ci -f compose.yaml down
                                 '''
                             }
                         } finally {
