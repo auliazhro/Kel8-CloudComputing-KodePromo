@@ -1,4 +1,4 @@
-﻿pipeline {
+pipeline {
     agent any
 
     options {
@@ -61,8 +61,6 @@
                 }
             }
         }
-
-
         stage('Test') {
             steps {
                 echo 'Menjalankan automated tests langsung pada Jenkins agent tanpa Docker'
@@ -74,28 +72,27 @@
                     if errorlevel 1 exit /b 1
 
                     if not exist ".venv\\Scripts\\python.exe" (
-                    python -m venv .venv
-                    if errorlevel 1 exit /b 1
-                )
+                        python -m venv .venv
+                        if errorlevel 1 exit /b 1
+                    )
 
-                    .venv\\Scripts\\python.exe -m pip install --disable-pip-version-check -r requirements-dev.txt
+                    .venv\\Scripts\\python.exe -m pip install --disable-pip-version-check -r requirements.txt
                     if errorlevel 1 exit /b 1
 
                     .venv\\Scripts\\python.exe -m pytest -v --junitxml=junit.xml
-                if errorlevel 1 exit /b 1
+                    if errorlevel 1 exit /b 1
                 '''
             }
 
-        post {
-        always {
-            junit(
-                testResults: 'junit.xml',
-                allowEmptyResults: true
-            )
+            post {
+                always {
+                    junit(
+                        testResults: 'junit.xml',
+                        allowEmptyResults: true
+                    )
+                }
+            }
         }
-    }
-}
-
 
         stage('Build Image') {
             steps {
