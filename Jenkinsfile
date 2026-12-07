@@ -10,6 +10,7 @@ pipeline {
     environment {
         DOCKER_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
         COMPOSE_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker-compose.exe'
+        PYTHON_EXE = 'C:\\Users\\Azriel Reynard\\AppData\\Local\\Programs\\Python\\Python312\\python.exe'
         DOCKERHUB_REPO = 'azrielreynard/kodepromo'
         APP_PORT = '8001'
         DEPLOY_APPROVERS = 'dosen_kodepromo,lead_kodepromo'
@@ -63,16 +64,18 @@ pipeline {
         }
         stage('Test') {
             steps {
-                echo 'Menjalankan automated tests langsung pada Jenkins agent tanpa Docker'
+                echo 'Menjalankan automated tests langsung pada Jenkins agent'
 
                 bat '''
                     @echo off
 
-                    python --version
+                    if exist "junit.xml" del /f /q "junit.xml"
+
+                    "%PYTHON_EXE%" --version
                     if errorlevel 1 exit /b 1
 
                     if not exist ".venv\\Scripts\\python.exe" (
-                        python -m venv .venv
+                        "%PYTHON_EXE%" -m venv .venv
                         if errorlevel 1 exit /b 1
                     )
 
