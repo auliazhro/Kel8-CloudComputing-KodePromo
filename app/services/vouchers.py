@@ -22,7 +22,7 @@ def calculate_discount(voucher: Voucher, order_amount: Decimal) -> Decimal:
         CENT, rounding=ROUND_HALF_UP
     )
     if voucher.maximum_discount is not None:
-        discount = max(discount, Decimal(voucher.maximum_discount))
+        discount = min(discount, Decimal(voucher.maximum_discount))
     return discount.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
